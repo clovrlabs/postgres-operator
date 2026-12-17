@@ -25,6 +25,7 @@ const (
 	TERMINATE_BACKEND       = `SELECT pg_terminate_backend(pg_stat_activity.pid) FROM pg_stat_activity	WHERE pg_stat_activity.datname = '%s' AND pid <> pg_backend_pid()`
 	GET_DB_OWNER            = `SELECT pg_catalog.pg_get_userbyid(d.datdba) FROM pg_catalog.pg_database d WHERE d.datname = '%s'`
 	GRANT_CREATE_SCHEMA     = `GRANT CREATE ON DATABASE "%s" TO "%s"`
+	GRANT_CONNECT           = `GRANT CONNECT ON DATABASE "%s" TO "%s"`
 )
 
 func (c *pg) CreateDB(dbname, role string) error {
@@ -46,6 +47,19 @@ func (c *pg) CreateDB(dbname, role string) error {
 		return err
 	}
 	return nil
+}
+
+// GrantConnect grants CONNECT on the given database to the given role.
+//
+// CloudNativePG 1.31+ revokes CONNECT from PUBLIC on the databases it creates,
+// so the roles we manage need an explicit grant to be able to connect to a
+// database they do not own.
+func (c *pg) GrantConnect(dbname, role string) error {
+	if dbname == "" || role == "" {
+		return nil
+	}
+	_, err := c.db.Exec(fmt.Sprintf(GRANT_CONNECT, dbname, role))
+	return err
 }
 
 // reconcile the desired owner of the database

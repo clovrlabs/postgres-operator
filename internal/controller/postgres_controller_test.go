@@ -313,6 +313,10 @@ var _ = Describe("PostgresReconciler", func() {
 		var postgresCR *v1alpha1.Postgres
 
 		BeforeEach(func() {
+			// CONNECT is granted to the group roles right after creating them,
+			// see Describe("Checking CONNECT grants") below for the assertions.
+			pg.EXPECT().GrantConnect(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+
 			postgresCR = &v1alpha1.Postgres{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      name,
@@ -468,6 +472,40 @@ var _ = Describe("PostgresReconciler", func() {
 				Expect(foundPostgres.Status.Roles).To(Equal(expectedRoles))
 				Expect(foundPostgres.Status.Succeeded).To(BeFalse())
 			})
+		})
+	})
+
+	// CloudNativePG 1.31+ revokes CONNECT from PUBLIC on the databases it creates,
+	// so every managed role needs an explicit grant to reach the database.
+	Describe("Checking CONNECT grants", func() {
+		var postgresCR *v1alpha1.Postgres
+
+		BeforeEach(func() {
+			postgresCR = &v1alpha1.Postgres{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: namespace,
+				},
+				Spec: v1alpha1.PostgresSpec{
+					Database: name,
+				},
+				Status: v1alpha1.PostgresStatus{},
+			}
+			initClient(postgresCR, false)
+		})
+
+		It("should grant CONNECT to the owner, reader and writer roles", func() {
+			pg.EXPECT().CreateGroupRole(name + "-group").Return(nil)
+			pg.EXPECT().CreateGroupRole(name + "-reader").Return(nil)
+			pg.EXPECT().CreateGroupRole(name + "-writer").Return(nil)
+			pg.EXPECT().CreateDB(name, name+"-group").Return(nil)
+
+			pg.EXPECT().GrantConnect(name, name+"-group").Return(nil).Times(1)
+			pg.EXPECT().GrantConnect(name, name+"-reader").Return(nil).Times(1)
+			pg.EXPECT().GrantConnect(name, name+"-writer").Return(nil).Times(1)
+
+			err := runReconcile(rp, ctx, req)
+			Expect(err).NotTo(HaveOccurred())
 		})
 	})
 

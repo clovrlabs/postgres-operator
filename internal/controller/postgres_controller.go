@@ -166,6 +166,17 @@ func (r *PostgresReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			return requeue(errors.NewInternalError(err))
 		}
 		instance.Status.Roles.Writer = writer
+
+		// CloudNativePG 1.31+ revokes CONNECT from PUBLIC on the databases it
+		// creates, so the roles we manage need an explicit grant to reach a
+		// database they do not own.
+		for _, groupRole := range []string{owner, reader, writer} {
+			if err := r.pg.GrantConnect(instance.Spec.Database, groupRole); err != nil {
+				reqLogger.Error(err, "Could not grant CONNECT on the database", "Role", groupRole)
+				return requeue(errors.NewInternalError(err))
+			}
+		}
+
 		instance.Status.Succeeded = true
 		instance.Status.Message = fmt.Sprintf("Created database '%s' with roles: owner=%s, reader=%s, writer=%s",
 			instance.Spec.Database, owner, reader, writer)
